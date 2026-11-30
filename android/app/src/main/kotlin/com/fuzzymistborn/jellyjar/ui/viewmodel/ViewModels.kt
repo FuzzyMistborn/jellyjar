@@ -2243,7 +2243,7 @@ class PlayerViewModel @Inject constructor(
             val next = jellyfinRepo.findNextEpisodeOnline(onlineCurrent) ?: return null
             val dl = downloadRepo.findById(next.id)
             return if (dl?.status == com.fuzzymistborn.jellyjar.model.DownloadStatus.COMPLETE.name) {
-                NextEpisodeTarget.Local(dl.localPath, next.id, nextEpisodeLabel(next.name, next.parentIndexNumber, next.indexNumber))
+                NextEpisodeTarget.Local(dl.playbackUri(), next.id, nextEpisodeLabel(next.name, next.parentIndexNumber, next.indexNumber))
             } else {
                 NextEpisodeTarget.Stream(
                     jellyfinRepo.getStreamUrl(next.id),
@@ -2289,6 +2289,8 @@ class PlayerViewModel @Inject constructor(
         val code = "S%02dE%02d".format(season, episode)
         return if (title.isBlank()) code else "$code · $title"
     }
+
+    suspend fun autoPlayEnabled(): Boolean = settings.currentSnapshot().autoPlayNextEpisode
 
     suspend fun gesturesEnabled(): Boolean = settings.currentSnapshot().playbackGesturesEnabled
 
