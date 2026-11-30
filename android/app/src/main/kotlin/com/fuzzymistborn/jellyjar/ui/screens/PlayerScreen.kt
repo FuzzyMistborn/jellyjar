@@ -328,6 +328,22 @@ fun PlayerScreen(
     var autoPlaySecondsLeft by remember { mutableIntStateOf(AUTO_PLAY_FALLBACK_SECONDS) }
     var playbackEnded by remember { mutableStateOf(false) }
     var leaveWhenEnded by remember { mutableStateOf(false) }
+    // True once the next-episode lookup has finished (found something or not). Leaving on
+    // "Skip Credits" must wait for it, or the screen exits while the lookup is still running.
+    var nextResolved by remember { mutableStateOf(false) }
+    // Auto-play on: the Up Next card replaces the Skip Credits button while a next episode is
+    // pending or being looked up. Off (or nothing next / card cancelled): Skip Credits leaves.
+    var autoPlayOn by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { autoPlayOn = viewModel.autoPlayEnabled() }
+    // The handoff can be triggered by the countdown, Play now or Skip Credits; only do it once.
+    var handedOff by remember { mutableStateOf(false) }
+    val playNextOnce = { target: NextEpisodeTarget ->
+        if (!handedOff) {
+            handedOff = true
+            pendingNext = null
+            onPlayNext(target)
+        }
+    }
     // The end-of-playback exits below can overlap; leaving twice would pop two screens.
     var exited by remember { mutableStateOf(false) }
     val exitOnce = { if (!exited) { exited = true; onBack() } }
@@ -408,6 +424,7 @@ fun PlayerScreen(
                 (durationMs > 0 && positionMs > 0 && durationMs - positionMs <= UP_NEXT_LEAD_MS)
         }.first { it }
         val target = viewModel.resolveNextEpisode(jellyfinId)
+        nextResolved = true
         // Kid Mode limits hold the resolved episode back rather than skipping the lookup, so a
         // grown-up override on the times-up card can still hand off to it. Only checked when
         // there *is* a next episode — "enough episodes in a row" makes no sense after a movie.
@@ -438,7 +455,7 @@ fun PlayerScreen(
     // Skip Credits leads to the end of the file; with no Up Next card pending (none, or cancelled)
     // nothing else would leave, and the player sat on the last frame.
     LaunchedEffect(Unit) {
-        snapshotFlow { leaveWhenEnded && playbackEnded && pendingNext == null && timesUp == null }
+        snapshotFlow { leaveWhenEnded && playbackEnded && nextResolved && pendingNext == null && timesUp == null && !handedOff }
             .first { it }
         exitOnce()
     }
@@ -463,7 +480,7 @@ fun PlayerScreen(
                 delay(1_000)
             }
         }
-        onPlayNext(target)
+        playNextOnce(target)
     }
 
     // ── Trickplay scrub previews ──────────────────────────────────────────────
@@ -831,10 +848,7 @@ fun PlayerScreen(
                 secondsLeft = autoPlaySecondsLeft,
                 // Clearing this first cancels the countdown effect, so the handoff can't fire
                 // twice if navigation takes a moment to tear this screen down.
-                onPlayNow = {
-                    pendingNext = null
-                    onPlayNext(target)
-                },
+                onPlayNow = { playNextOnce(target) },
                 onCancel = { pendingNext = null },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -865,14 +879,23 @@ fun PlayerScreen(
         // Skip intro / credits button. Hidden while the Up Next card is up during the credits —
         // the card is raised at the credits marker, so the two would always overlap, and "Play
         // now" is the better version of the same action. Cancelling the card brings it back.
-        if (activeSegment != null) {
+        val hideForUpNext = activeSegment?.type == "Outro" && autoPlayOn && (pendingNext != null || !nextResolved)
+        if (activeSegment != null && !hideForUpNext) {
             Button(
                 onClick = {
                     // Skipping credits is an explicit "I'm done": leave once playback ends, even
                     // if the Up Next card was cancelled earlier (nothing else would exit then).
-                    if (activeSegment.type == "Outro") leaveWhenEnded = true
-                    player.seekTo(activeSegment.endMs)
-                    player.play()
+                    if (activeSegment.type == "Outro") {
+                        // Jump to the end so the title is marked finished; the leave effect
+                        // then returns to the previous screen.
+                        leaveWhenEnded = true
+                        val d = player.duration
+                        player.seekTo(if (d > 0) d else activeSegment.endMs)
+                        player.play()
+                    } else {
+                        player.seekTo(activeSegment.endMs)
+                        player.play()
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Primary,
@@ -881,7 +904,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     // Sits above the Up Next card when that is showing, instead of under it.
-                    .padding(end = 32.dp, bottom = if (pendingNext != null && activeSegment.type == "Outro") 220.dp else 96.dp),
+                    .padding(end = 32.dp, bottom = 96.dp),
             ) {
                 Text(activeSegment.label)
             }
