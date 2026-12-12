@@ -80,8 +80,10 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // TODO: temporary, see https://github.com/google/dagger/issues/5415
     // Dagger bundles an older metadata reader than the Kotlin we build with, and fails
-    // hiltJavaCompile without this: https://github.com/google/dagger/issues/5415
+    // hiltJavaCompile without this. Once a Dagger release fixes it, remove this block and
+    // the kotlin-metadata-jvm entry in libs.versions.toml.
     constraints {
         ksp(libs.kotlin.metadata.jvm)
     }
