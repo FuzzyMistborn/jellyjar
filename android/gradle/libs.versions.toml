@@ -19,6 +19,9 @@ securityCrypto = "1.1.0"
 palette = "1.1.0"
 
 [libraries]
+# Lets Hilt's processor read this Kotlin version's metadata (see app/build.gradle.kts)
+kotlin-metadata-jvm = { group = "org.jetbrains.kotlin", name = "kotlin-metadata-jvm", version.ref = "kotlin" }
+
 # AndroidX Core
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.19.1" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version = "1.13.0" }
